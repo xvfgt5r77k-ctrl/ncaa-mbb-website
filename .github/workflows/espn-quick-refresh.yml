@@ -2,10 +2,7 @@ name: NCAA MBB Quick ESPN Refresh
 
 on:
   workflow_dispatch:
-  schedule:
-    # Every five minutes: :02, :07, :12, ... :57 UTC.
-    # Scheduled runs are best-effort, not guaranteed exact times.
-    - cron: '2-59/5 * * * *'
+  # Run by hand only. Scheduled updates are in nightly.yml.
 
 permissions:
   contents: read
