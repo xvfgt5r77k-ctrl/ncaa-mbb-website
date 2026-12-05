@@ -733,6 +733,14 @@ def accuracy_page() -> None:
 
 # st.navigation overrides legacy pages/ menus. Keep the original six pages plus the dollar tracker.
 from dollar_tracker import dollar_tracker_page
+from kalshi_odds import kalshi_odds_page
+
+
+def odds_page() -> None:
+    kalshi_odds_page(lambda first, days: fixtures(
+        first, first + timedelta(days=days - 1), active_season()))
+
+
 # Available in Streamlit >= 1.36; keep existing Streamlit Cloud main-file target cloud_dashboard.py.
 selection=st.navigation([
     st.Page(schedule_page, title="Game Schedule", icon="📅", default=True),
@@ -742,5 +750,6 @@ selection=st.navigation([
     st.Page(tomorrow_page, title="Tomorrow’s Games", icon="📆"),
     st.Page(accuracy_page, title="Confidence Accuracy", icon="📊"),
     st.Page(dollar_tracker_page, title="Dollar Tracker", icon="💵"),
+    st.Page(odds_page, title="Kalshi Odds", icon="💹"),
 ])
 selection.run()
