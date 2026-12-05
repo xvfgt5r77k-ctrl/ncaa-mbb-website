@@ -16,6 +16,8 @@ import requests
 import pandas as pd
 import streamlit as st
 
+from live_scores import apply_live, fetch_scores
+
 st.set_page_config(page_title="NCAA MBB | Schedule & Evaluation", page_icon="🏀", layout="wide")
 CT = ZoneInfo("America/Chicago")
 HERE = Path(__file__).resolve().parent
@@ -558,7 +560,18 @@ def upcoming_page() -> None:
 
 
 
+@st.cache_data(ttl=20, show_spinner=False)
+def live_scores_for(day: date) -> dict:
+    return fetch_scores(day)
+
+
 def today_page() -> None:
+    today_games()
+
+
+# Reruns just this page body every 30 seconds so scores stay current.
+@st.fragment(run_every="30s")
+def today_games() -> None:
     """Every game on today's Central-Time calendar, including saved predictions.
 
     Deliberately include completed/in-progress fixtures so that the day's saved
@@ -575,11 +588,31 @@ def today_page() -> None:
     if games.empty:
         st.info("No games found for today. Check whether the schedule importer has loaded today's games.")
         return
+    try:
+        scores = live_scores_for(today)
+        st.caption(f"Live ESPN scores · checked {now_ct().strftime('%-I:%M:%S %p')} CT · "
+                   "refreshes every 30 seconds")
+    except (requests.RequestException, ValueError):
+        scores = {}
+        st.warning("Live scores are unavailable right now; showing the last import.")
     rows = []
-    for _, game in games.iterrows():
+    for _, record in games.iterrows():
+        game, live = apply_live(record.to_dict(), scores)
         prediction = current_forecast(game)
         finished = completed_legitimate(game)
-        if finished:
+        in_progress = bool(live) and live["state"] == "in"
+        if in_progress:
+            score = f"{live['away_score']}–{live['home_score']}"
+            margin = live["home_score"] - live["away_score"]
+            if prediction["Predicted winner"] == "Not yet predicted":
+                prediction_result = "Not predicted"
+            elif margin == 0:
+                prediction_result = "Live: tied"
+            else:
+                leader = str(game["home_id"] if margin > 0 else game["away_id"])
+                ahead = str(game.get("predicted_winner_team_id")) == leader
+                prediction_result = "Live: ahead" if ahead else "Live: behind"
+        elif finished:
             score = f"{int(game['away_score'])}–{int(game['home_score'])}"
             pick = game.get("predicted_winner_team_id")
             if prediction["Predicted winner"] == "Not yet predicted":
@@ -594,11 +627,11 @@ def today_page() -> None:
             "Time (CT)": game_time_label(game["start_time_utc"]),
             "Away": game["away_team"],
             "Home": game["home_team"],
+            "Score (away–home)": score,
+            "Game status": ("Final" if finished else str(game.get("status_detail") or "Scheduled")),
             **team_metadata(game),
             **prediction,
             "Matchup type": matchup_type(game["home_net"], game["away_net"]),
-            "Game status": ("Final" if finished else str(game.get("status_detail") or "Scheduled")),
-            "Score (away–home)": score,
             "Prediction result": prediction_result,
         })
     data = pd.DataFrame(rows)
