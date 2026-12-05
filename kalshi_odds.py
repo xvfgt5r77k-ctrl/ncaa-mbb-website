@@ -12,8 +12,7 @@ import streamlit as st
 
 BASE = "https://external-api.kalshi.com/trade-api/v2"
 CT, ET = ZoneInfo("America/Chicago"), ZoneInfo("America/New_York")
-SERIES = {"Winner": "KXNCAAMBGAME", "Spread": "KXNCAAMBSPREAD",
-          "Total points": "KXNCAAMBTOTAL"}
+MONEYLINE_SERIES = "KXNCAAMBGAME"
 # A word after a school name that means it is a different school.
 OTHER_SCHOOL = {"state", "tech", "a&m", "southern", "central", "northern",
                 "eastern", "western", "atlantic", "international",
@@ -146,24 +145,6 @@ def winner_rows(markets: list[dict], games: list[dict], now: datetime) -> list[d
     return rows
 
 
-def line_rows(markets: list[dict]) -> list[dict]:
-    rows = []
-    for market in markets:
-        yes, no = prices(market)
-        if yes is None and no is None:
-            continue
-        rows.append({
-            "date": game_date(market),
-            "Game": market.get("title") or event_of(market),
-            "Line": market.get("yes_sub_title") or "",
-            "Yes (¢)": None if yes is None else round(yes * 100),
-            "Yes odds": american(yes),
-            "No (¢)": None if no is None else round(no * 100),
-            "No odds": american(no),
-        })
-    return rows
-
-
 @st.cache_data(ttl=30, show_spinner=False)
 def cached_markets(series: str) -> list[dict]:
     return fetch_markets(series)
@@ -204,7 +185,7 @@ def show(rows: list[dict], today_only: bool, search: str) -> None:
 def kalshi_odds_page(load_games) -> None:
     """`load_games(first_day, days)` returns schedule rows with saved forecasts."""
     st.title("💹 Kalshi Odds")
-    st.caption("Live Kalshi prices for men's college basketball, cached up to 30 seconds. "
+    st.caption("Live Kalshi moneylines for men's college basketball, cached up to 30 seconds. "
                "Only contracts for sale are shown. Prices exclude Kalshi's fees.")
     left, right = st.columns(2)
     today_only = left.toggle("Today only", value=True)
@@ -212,23 +193,18 @@ def kalshi_odds_page(load_games) -> None:
     if st.button("🔄 Refresh odds"):
         cached_markets.clear()
 
-    for tab, (label, series) in zip(st.tabs(list(SERIES)), SERIES.items()):
-        with tab:
-            try:
-                markets = cached_markets(series)
-            except (requests.RequestException, ValueError):
-                st.error("Could not load Kalshi prices. Try again in a minute.")
-                continue
-            if label != "Winner":
-                show(line_rows(markets), today_only, search)
-                continue
-            try:
-                games = db_games(load_games(datetime.now(CT).date(), 14))
-            except Exception:  # odds are still useful without the database
-                st.warning("Couldn't load saved predictions; showing prices only.")
-                games = []
-            show(winner_rows(markets, games, datetime.now(CT)), today_only, search)
-            st.caption("'Model chance' is your saved winner-v1.0 forecast, made before tipoff. "
-                       "'Chance minus price' is in percentage points. Blank means no forecast, "
-                       "no confident team match, or the game has started. A big gap can mean "
-                       "the market knows something the model does not.")
+    try:
+        markets = cached_markets(MONEYLINE_SERIES)
+    except (requests.RequestException, ValueError):
+        st.error("Could not load Kalshi prices. Try again in a minute.")
+        return
+    try:
+        games = db_games(load_games(datetime.now(CT).date(), 14))
+    except Exception:  # odds are still useful without the database
+        st.warning("Couldn't load saved predictions; showing prices only.")
+        games = []
+    show(winner_rows(markets, games, datetime.now(CT)), today_only, search)
+    st.caption("'Model chance' is your saved winner-v1.0 forecast, made before tipoff. "
+               "'Chance minus price' is in percentage points. Blank means no forecast, "
+               "no confident team match, or the game has started. A big gap can mean "
+               "the market knows something the model does not.")
