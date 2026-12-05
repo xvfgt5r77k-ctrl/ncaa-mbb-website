@@ -31,6 +31,12 @@ class SimulatorTests(unittest.TestCase):
         self.assertEqual(s.pick_tickers(markets, picks),
                          {"1": "KXNCAAMBGAME-26NOV20DUKEELON-DUKE"})
 
+    def test_edge_groups(self):
+        cases = ((0.85, 0.86, "Below 0"), (0.85, 0.85, "0 to 5"),
+                 (0.85, 0.80, "5 to 10"), (0.90, 0.80, "10 and up"))
+        for chance, price, label in cases:
+            self.assertEqual(s.edge_band(chance, price), label)
+
     def test_running_totals(self):
         bets = pd.DataFrame({"day": [date(2026, 11, 1), date(2026, 11, 2)],
                              "band": ["80–89%", "90–100%"], "profit": [2.0, -10.0]})

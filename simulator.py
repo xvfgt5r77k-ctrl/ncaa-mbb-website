@@ -14,6 +14,9 @@ import kalshi_odds as k
 
 STAKE = 10.0
 BANDS = ("80–89%", "90–100%")
+# Chance minus price, in percentage points: (label, lowest value in the group)
+EDGE_BANDS = (("Below 0", float("-inf")), ("0 to 5", 0), ("5 to 10", 5),
+              ("10 and up", 10))
 LOOKBACK = 24 * 3600  # how far before tipoff a price may come from
 
 PICKS_SQL = """
@@ -222,11 +225,17 @@ def simulator_page(load_picks) -> None:
     }), hide_index=True, use_container_width=True)
 
 
-def running_totals(bets: pd.DataFrame) -> pd.DataFrame:
-    """End-of-day cumulative profit for each range, starting from $0."""
-    daily = (bets.pivot_table(index="day", columns="band", values="profit",
+def edge_band(chance: float, price: float) -> str:
+    points = round((chance - price) * 100, 1)
+    return [label for label, lowest in EDGE_BANDS if points >= lowest][-1]
+
+
+def running_totals(bets: pd.DataFrame, column: str = "band",
+                   groups: tuple = BANDS) -> pd.DataFrame:
+    """End-of-day cumulative profit for each group, starting from $0."""
+    daily = (bets.pivot_table(index="day", columns=column, values="profit",
                               aggfunc="sum")
-             .reindex(columns=list(BANDS)).fillna(0.0))
+             .reindex(columns=list(groups)).fillna(0.0))
     daily.index = pd.to_datetime(daily.index)
     daily.loc[daily.index.min() - pd.Timedelta(days=1)] = 0.0
     totals = daily.sort_index().cumsum()
@@ -246,6 +255,53 @@ def profit_graph_page(load_picks) -> None:
                      y=alt.Y("Profit ($):Q", title="Running profit / loss",
                              axis=alt.Axis(format="$,.0f")),
                      color=alt.Color("Range:N", title="Confidence"),
+                     tooltip=[alt.Tooltip("Date:T"), alt.Tooltip("Range:N"),
+                              alt.Tooltip("Profit ($):Q", format="$,.2f")])
+             .properties(height=380))
+    st.altair_chart(chart, use_container_width=True)
+
+
+def edge_profit_page(load_picks) -> None:
+    """The same 80%+ picks, grouped by chance minus price."""
+    import altair as alt
+
+    st.title("🎯 Edge Profit")
+    st.caption("High confidence picks (80% or more) grouped by chance minus price, "
+               "in percentage points, at the price before tipoff. Each group includes "
+               "its lower number but not its upper one. Fees are not part of the "
+               "grouping but are included in profit.")
+    bets = run(load_picks)
+    if bets is None:
+        return
+    bets = bets.assign(edge=[edge_band(c, p) for c, p in
+                             zip(bets["chance"], bets["price"])])
+    labels = tuple(label for label, _ in EDGE_BANDS)
+
+    rows = []
+    for label in labels:
+        group = bets[bets["edge"] == label]
+        total = group["profit"].sum()
+        wins = int(group["won"].sum()) if len(group) else 0
+        rows.append({
+            "Chance minus price": label,
+            "Bets": len(group),
+            "Record": f"{wins}–{len(group) - wins}",
+            "Staked ($)": STAKE * len(group),
+            "Profit / loss ($)": round(total, 2),
+            "Return (%)": round(100 * total / (STAKE * len(group)), 1)
+            if len(group) else None,
+        })
+    st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+
+    # Only groups that have bets get a line.
+    present = tuple(label for label in labels if (bets["edge"] == label).any())
+    totals = running_totals(bets, "edge", present)
+    chart = (alt.Chart(totals).mark_line(point=True)
+             .encode(x=alt.X("Date:T", title="Game date"),
+                     y=alt.Y("Profit ($):Q", title="Running profit / loss",
+                             axis=alt.Axis(format="$,.0f")),
+                     color=alt.Color("Range:N", title="Chance minus price",
+                                     sort=list(present)),
                      tooltip=[alt.Tooltip("Date:T"), alt.Tooltip("Range:N"),
                               alt.Tooltip("Profit ($):Q", format="$,.2f")])
              .properties(height=380))

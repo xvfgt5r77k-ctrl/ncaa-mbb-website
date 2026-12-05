@@ -767,7 +767,8 @@ def accuracy_page() -> None:
 # st.navigation overrides legacy pages/ menus. Keep the original six pages plus the dollar tracker.
 from dollar_tracker import dollar_tracker_page
 from kalshi_odds import high_confidence_page, kalshi_odds_page
-from simulator import PICKS_SQL, profit_graph_page, simulator_page
+from simulator import (PICKS_SQL, edge_profit_page, profit_graph_page,
+                       simulator_page)
 
 
 def finished_picks():
@@ -780,6 +781,10 @@ def simulation_page() -> None:
 
 def graph_page() -> None:
     profit_graph_page(finished_picks)
+
+
+def edge_page() -> None:
+    edge_profit_page(finished_picks)
 
 
 
@@ -809,5 +814,6 @@ selection=st.navigation([
     st.Page(confidence_page, title="High Confidence", icon="🔒"),
     st.Page(simulation_page, title="$10 Simulator", icon="🧪"),
     st.Page(graph_page, title="Profit Graph", icon="📈"),
+    st.Page(edge_page, title="Edge Profit", icon="🎯"),
 ])
 selection.run()
