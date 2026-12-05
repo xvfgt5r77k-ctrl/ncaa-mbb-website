@@ -1,9 +1,10 @@
 name: NCAA MBB Winner-Only Predictor
 on:
   workflow_dispatch:
-  schedule:
-    # The existing V2 feature refresh runs at 14:30 UTC.
-    - cron: '3-59/10 * * * *'
+  # Runs after each feature refresh.
+  workflow_run:
+    workflows: ["NCAA MBB Feature Store V2 Refresh"]
+    types: [completed]
 permissions:
   contents: read
 concurrency:
@@ -11,6 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   forecast:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:

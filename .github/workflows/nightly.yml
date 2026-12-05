@@ -2,8 +2,9 @@ name: NCAA MBB Nightly ESPN Update
 
 on:
   schedule:
-    # Every night at 3:37 AM Central, adjusted for daylight saving time.
-    - cron: '3-59/10 * * * *'
+    # Four times a day: 3:37, 9:37 AM, 3:37 and 9:37 PM Central.
+    # GitHub may start scheduled runs late.
+    - cron: '37 3,9,15,21 * * *'
       timezone: 'America/Chicago'
   workflow_dispatch:
     inputs:
