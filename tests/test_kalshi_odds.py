@@ -28,6 +28,24 @@ class KalshiOddsTests(unittest.TestCase):
         self.assertEqual(k.american(0.75), "-300")
         self.assertEqual(k.american(0.25), "+300")
 
+    def test_high_confidence_picks(self):
+        early = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+        games = [{**GAME, "id": str(i), "home_probability": p}
+                 for i, p in enumerate((0.1, 0.8, 0.79, 0.95, None))]
+        picks = k.confidence_picks(games, {("0", "away"): 0.85}, early)
+        self.assertEqual([p["band"] for p in picks], ["90–100%", "80–89%", "90–100%"])
+        self.assertEqual(picks[0]["Pick"], "Kansas Jayhawks")
+        self.assertEqual(picks[0]["Chance minus price"], 5.0)
+        self.assertIsNone(picks[1]["Price (¢)"])
+        late = datetime(2026, 12, 6, tzinfo=timezone.utc)
+        self.assertEqual(k.confidence_picks(games, {}, late), [])
+
+    def test_prices_are_matched_to_the_right_team(self):
+        quotes = k.moneyline_prices(
+            [market("Kansas"), market("Kansas St.", "0.4000")],
+            [{**GAME, "id": "7"}])
+        self.assertEqual(quotes, {("7", "away"): 0.6, ("7", "home"): 0.4})
+
     def test_model_comparison_only_before_tipoff(self):
         markets = [market("Kansas"), market("Kansas St.")]
         early = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)

@@ -110,6 +110,88 @@ def match_game(names: list[str], day, games: list[dict]):
     return found[0] if len(found) == 1 else None
 
 
+def moneyline_prices(markets: list[dict], games: list[dict]) -> dict:
+    """(game id, "home" or "away") -> price to buy that team to win."""
+    events: dict[str, list[dict]] = {}
+    for market in markets:
+        events.setdefault(event_of(market), []).append(market)
+    found = {}
+    for group in events.values():
+        names = [str(m.get("yes_sub_title") or "") for m in group]
+        matched = match_game(names, game_date(group[0]), games)
+        if not matched:
+            continue
+        game, sides = matched
+        for market, name in zip(group, names):
+            price, _ = prices(market)
+            if price is not None:
+                found[(game["id"], sides[name])] = price
+    return found
+
+
+def confidence_picks(games: list[dict], quotes: dict, now: datetime) -> list[dict]:
+    """Upcoming saved picks at 80% confidence or more, with any Kalshi price."""
+    picks = []
+    for game in games:
+        home = game["home_probability"]
+        if home is None or game["tipoff"] <= now:
+            continue
+        side = "home" if home >= 0.5 else "away"
+        chance = max(home, 1 - home)
+        if chance < 0.80:
+            continue
+        price = quotes.get((game["id"], side))
+        picks.append({
+            "band": "90–100%" if chance >= 0.90 else "80–89%",
+            "tipoff": game["tipoff"],
+            "Tipoff (CT)": game["tipoff"].astimezone(CT).strftime("%b %d, %-I:%M %p"),
+            "Game": f"{game['away_team']} at {game['home_team']}",
+            "Pick": game[f"{side}_team"],
+            "Confidence (%)": round(chance * 100, 1),
+            "Price (¢)": None if price is None else round(price * 100),
+            "American odds": american(price),
+            "Chance minus price": None if price is None
+            else round((chance - price) * 100, 1),
+        })
+    return sorted(picks, key=lambda p: p["tipoff"])
+
+
+def high_confidence_page(load_games) -> None:
+    st.title("🔒 High Confidence Picks")
+    st.caption("Saved winner-v1.0 forecasts of 80% or more for games that have not "
+               "started, with live Kalshi moneylines. Confidence is the model's "
+               "estimate, not a guarantee. Prices exclude Kalshi's fees.")
+    today_only = st.toggle("Today only", value=True, key="confidence_today")
+    if st.button("🔄 Refresh odds", key="confidence_refresh"):
+        cached_markets.clear()
+    now = datetime.now(CT)
+    try:
+        games = db_games(load_games(now.date(), 14))
+    except Exception:
+        st.error("Couldn't load saved predictions from the database.")
+        return
+    try:
+        quotes = moneyline_prices(cached_markets(MONEYLINE_SERIES), games)
+    except (requests.RequestException, ValueError):
+        st.warning("Could not load Kalshi prices; showing picks without them.")
+        quotes = {}
+    picks = confidence_picks(games, quotes, now)
+    if today_only:
+        picks = [p for p in picks if p["tipoff"].astimezone(CT).date() == now.date()]
+
+    for band in ("90–100%", "80–89%"):
+        st.subheader(f"{band} confidence")
+        rows = [{k: v for k, v in p.items() if k not in ("band", "tipoff")}
+                for p in picks if p["band"] == band]
+        if rows:
+            st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
+        else:
+            st.info("No upcoming picks in this range.")
+    st.caption("A blank price means no contract is for sale or the teams could not "
+               "be matched. 'Chance minus price' is in percentage points; a negative "
+               "number means the price is higher than the model's chance.")
+
+
 def winner_rows(markets: list[dict], games: list[dict], now: datetime) -> list[dict]:
     events: dict[str, list[dict]] = {}
     for market in markets:
@@ -161,6 +243,7 @@ def db_games(frame: pd.DataFrame) -> list[dict]:
         valid = (pd.notna(probability) and 0 <= probability <= 1
                  and pick in (str(record["home_id"]), str(record["away_id"])))
         games.append({
+            "id": str(record.get("game_id")),
             "day": tip.tz_convert(ET).date(), "tipoff": tip.to_pydatetime(),
             "home_team": record["home_team"], "away_team": record["away_team"],
             "home_probability": float(probability) if valid else None,
