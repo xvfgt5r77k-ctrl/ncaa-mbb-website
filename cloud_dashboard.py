@@ -733,12 +733,19 @@ def accuracy_page() -> None:
 
 # st.navigation overrides legacy pages/ menus. Keep the original six pages plus the dollar tracker.
 from dollar_tracker import dollar_tracker_page
-from kalshi_odds import kalshi_odds_page
+from kalshi_odds import high_confidence_page, kalshi_odds_page
+
+
+def upcoming_fixtures(first, days):
+    return fixtures(first, first + timedelta(days=days - 1), active_season())
 
 
 def odds_page() -> None:
-    kalshi_odds_page(lambda first, days: fixtures(
-        first, first + timedelta(days=days - 1), active_season()))
+    kalshi_odds_page(upcoming_fixtures)
+
+
+def confidence_page() -> None:
+    high_confidence_page(upcoming_fixtures)
 
 
 # Available in Streamlit >= 1.36; keep existing Streamlit Cloud main-file target cloud_dashboard.py.
@@ -751,5 +758,6 @@ selection=st.navigation([
     st.Page(accuracy_page, title="Confidence Accuracy", icon="📊"),
     st.Page(dollar_tracker_page, title="Dollar Tracker", icon="💵"),
     st.Page(odds_page, title="Kalshi Odds", icon="💹"),
+    st.Page(confidence_page, title="High Confidence", icon="🔒"),
 ])
 selection.run()
